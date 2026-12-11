@@ -1,0 +1,97 @@
+diff --git a/www/annotations.js b/www/annotations.js
+--- a/www/annotations.js
++++ b/www/annotations.js
+@@ -130,7 +130,7 @@
+       let obj3d = null;
+ 
+       if (scaledAnn.type === 'TextDot') {
+-        obj3d = makeTextDot(textVal, color, baseH, isSelected);
++        obj3d = makeTextDot(textVal, color, isSelected);
+         if (obj3d) obj3d.position.set(...(scaledAnn.position || [0, 0, 0]));
+ 
+       } else if (scaledAnn.isDimension && scaledAnn.dimPoints) {
+@@ -150,7 +150,8 @@
+           layerIndex: ann.layerIndex,
+           annIndex: index,
+           isColorByLayer: ann.isColorByLayer !== false,
+-          objectColorCustom: ann.objectColorCustom
++          objectColorCustom: ann.objectColorCustom,
++          ...(scaledAnn.type === 'TextDot' ? { dotScreenHeight: 20 * scaleMult, dotAspect: obj3d.scale.x / obj3d.scale.y } : {})
+         };
+         obj3d.visible  = isVisible && annVisible && (S.revealHidden || ann.visible !== false);
+         S.annotationGroup.add(obj3d);
+@@ -166,6 +167,7 @@
+ 
+   if (S.currentModel) S.currentModel.add(S.annotationGroup);
+   else S.scene.add(S.annotationGroup);
++  updateTextDotScreenSizes();
+ 
+   if (selectedIndices.length > 0) {
+     const sel = await import('./selection.js');
+@@ -179,10 +181,41 @@
+   }
+ }
+ 
++// TextDot size in CSS pixels, independent of model extents and camera zoom.
++const dotViewPosition = new THREE.Vector3();
++const dotParentScale = new THREE.Vector3();
++const dotViewport = new THREE.Vector2();
++
++export function updateTextDotScreenSizes() {
++  const group = S.annotationGroup;
++  const camera = S.camera;
++  if (!group || !camera || !S.renderer) return;
++  S.renderer.getSize(dotViewport);
++  const projectionY = Math.abs(camera.projectionMatrix.elements[5]);
++  if (!(dotViewport.y > 0 && projectionY > 0)) return;
++  camera.updateWorldMatrix(true, false);
++  group.updateWorldMatrix(true, false);
++  group.getWorldScale(dotParentScale);
++  if (!(dotParentScale.x > 0 && dotParentScale.y > 0)) return;
++  for (const dot of group.children) {
++    const h = dot.userData.dotScreenHeight;
++    if (!dot.visible || !dot.isSprite || !(h > 0)) continue;
++    let depth = 1;
++    if (camera.isPerspectiveCamera) {
++      dotViewPosition.copy(dot.position).applyMatrix4(group.matrixWorld)
++        .applyMatrix4(camera.matrixWorldInverse);
++      depth = Math.max(camera.near, -dotViewPosition.z);
++    }
++    const worldH = 2 * h * depth / (dotViewport.y * projectionY);
++    dot.scale.set(worldH * dot.userData.dotAspect / dotParentScale.x,
++      worldH / dotParentScale.y, 1);
++  }
++}
++
+ // ── TextDot ───────────────────────────────────────────────────────────────────
+ // Rounded-pill sprite, background = objectColor/layerColor, auto-contrast text
+ 
+-function makeTextDot(text, bgColor, baseH, isSelected = false) {
++function makeTextDot(text, bgColor, isSelected = false) {
+   const canvas = document.createElement('canvas');
+   const ctx    = canvas.getContext('2d');
+   const fs = 32;
+@@ -232,7 +265,8 @@
+   const mat  = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+   const spr  = new THREE.Sprite(mat);
+   spr.renderOrder = 998;
+-  spr.scale.set(baseH * (cw / ch), baseH, 1);
++  // The initial scale only stores the aspect ratio; updated before rendering.
++  spr.scale.set(cw / ch, 1, 1);
+   return spr;
+ }
+ 
+diff --git a/www/app.js b/www/app.js
+--- a/www/app.js
++++ b/www/app.js
+@@ -24,1 +24,1 @@
+-import { createAnnotationSprites } from './annotations.js';
++import { createAnnotationSprites, updateTextDotScreenSizes } from './annotations.js';
+@@ -1155,2 +1155,3 @@
+     }
++    updateTextDotScreenSizes();
+     S.renderer.render(S.scene, S.camera);
+@@ -3453,2 +3454,3 @@
+   updateAdaptiveClipping();
++  updateTextDotScreenSizes();
+   S.composer.render();
