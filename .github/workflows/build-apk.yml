@@ -35,7 +35,10 @@ jobs:
           java-version: '21'
       - name: Install dependencies
         working-directory: upstream
-        run: npm ci
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
       - name: Audit dependencies
         working-directory: upstream
         run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
@@ -43,6 +46,9 @@ jobs:
         with:
           name: dependency-audit
           path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
       - name: Prepare local web assets
         working-directory: upstream
         run: |
