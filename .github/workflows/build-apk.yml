@@ -37,6 +37,8 @@ jobs:
         working-directory: upstream
         run: |
           npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
           npm audit fix --package-lock-only --ignore-scripts || true
           npm ci --ignore-scripts
       - name: Audit dependencies
