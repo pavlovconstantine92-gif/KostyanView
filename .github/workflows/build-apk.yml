@@ -36,6 +36,13 @@ jobs:
       - name: Install dependencies
         working-directory: upstream
         run: npm ci
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
       - name: Prepare local web assets
         working-directory: upstream
         run: |
@@ -51,6 +58,8 @@ jobs:
         run: |
           npx cap add android
           npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install required Android SDK
         working-directory: upstream
         run: |
