@@ -1,0 +1,67 @@
+name: Build KostyanView APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream MIT source
+        run: |
+          git clone --no-checkout https://github.com/plusplastic/byRhinoView.git upstream
+          git -C upstream checkout --detach 2de86facecd576a7db178ca466baaf45cebf5119
+          git -C upstream apply --unidiff-zero "$GITHUB_WORKSPACE/patches/textdot.patch"
+          rm -rf upstream/www/models
+          cp upstream/LICENSE upstream/www/LICENSE.txt
+          printf '%s\n' '{"appId":"ru.isp.rhinoview","appName":"KostyanView","webDir":"www"}' > upstream/capacitor.config.json
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('upstream/www/index.html')
+          s = p.read_text()
+          s = s.replace('<title>byRhinoView</title>', '<title>KostyanView</title>').replace('name="apple-mobile-web-app-title" content="byRhinoView"', 'name="apple-mobile-web-app-title" content="KostyanView"').replace('byRhinoView v1.1.0</span>', 'KostyanView v1.1.0</span>')
+          p.write_text(s)
+          assert "currentMode:     'shaded'" in Path('upstream/www/state.js').read_text()
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: npm ci
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
