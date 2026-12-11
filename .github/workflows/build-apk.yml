@@ -60,6 +60,8 @@ jobs:
           npm run sync:android
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Install required Android SDK
         working-directory: upstream
         run: |
