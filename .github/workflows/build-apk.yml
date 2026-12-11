@@ -25,6 +25,12 @@ jobs:
           s = s.replace('<title>byRhinoView</title>', '<title>KostyanView</title>').replace('name="apple-mobile-web-app-title" content="byRhinoView"', 'name="apple-mobile-web-app-title" content="KostyanView"').replace('byRhinoView v1.1.0</span>', 'KostyanView v1.1.0</span>')
           p.write_text(s)
           assert "currentMode:     'shaded'" in Path('upstream/www/state.js').read_text()
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "        if (S.fileSkylightEnabled) {\n          changeDisplayMode('rendered');\n        } else {\n          applyDisplayMode();\n        }"
+          assert s.count(old) == 1, 'Expected 3dm display-mode block not found'
+          s = s.replace(old, "        changeDisplayMode('shaded');\n        applyDisplayMode();")
+          p.write_text(s)
           PY
       - uses: actions/setup-node@v4
         with:
@@ -60,6 +66,7 @@ jobs:
           sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
           node --input-type=module --check < www/annotations.js
           node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
           npm run build:shell
       - name: Generate Android project
         working-directory: upstream
