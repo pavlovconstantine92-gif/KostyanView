@@ -44,6 +44,91 @@ jobs:
           assert s.count(block) == 1, 'Camera settings anchor missing'
           s = s.replace(block, "          <div class=\"slider-row\" style=\"margin-bottom:10px;\">\n            <span class=\"slider-label\">Orbit center</span>\n            <select id=\"kv-orbit-pivot\" class=\"panel-select\" style=\"flex:1; min-width:0;\">\n              <option value=\"auto\" selected>Screen center geometry</option>\n              <option value=\"standard\">Standard</option>\n            </select>\n          </div>\n" + block)
           p.write_text(s)
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "  S._instanceLayerByPos = new Map();"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "  S._instanceLayerByPos = new Map();\n  S._objUserTextById = new Map();\n  S.kvBlocks = new Map();\n  S.kvBlockDefs = new Map();\n  S.kvLayerKey = null;\n  S.kvOriginalLayers = null;"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "            const oldId = idef.id;"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "            const oldId = idef.id;\n            S.kvBlockDefs.set(String(oldId).toLowerCase(), {name, description});"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "                  S._instanceLayerByPos.set(key, attr.layerIndex ?? 0);"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "                  S._instanceLayerByPos.set(key, attr.layerIndex ?? 0);\n                  const def = S.kvBlockDefs.get(String(geom.parentIdefId).toLowerCase());\n                  const meta = {blockName: def?.name ?? '', description: def?.description ?? '', attributes: {id: String(attr.id), name: attr.name || '', layerIndex: attr.layerIndex ?? 0, visible: attr.visible !== false, userStrings: S._objUserTextById.get(attr.id) || []}};\n                  // Full affine transform distinguishes coincident insertion points.\n                  const matrix = [];\n                  for (let row=0; row<4; row++) for(let col=0; col<4; col++) matrix.push(Number(xf['m'+row+col]));\n                  meta.matrix = matrix;\n                  const bucket = S.kvBlocks.get(key) || [];\n                  bucket.push(meta);\n                  S.kvBlocks.set(key, bucket);"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "        if (typeof li === 'number') child.userData.instanceLayerIndex = li;"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "        if (typeof li === 'number') child.userData.instanceLayerIndex = li;\n        const bucket = S.kvBlocks?.get(key) || [];\n        const e = child.matrix.elements;\n        const matches = bucket.filter(m => m.matrix.every((v,i) => Number.isFinite(v) && Math.abs(v-e[(i%4)*4+Math.floor(i/4)]) <= 1e-5 * Math.max(1,Math.abs(v))));\n        const meta = matches.length === 1 ? matches[0] : bucket.length === 1 ? bucket[0] : null;\n        if (meta) {\n          child.userData.kvBlock = meta;\n          child.userData.attributes = {...meta.attributes};\n          child.userData.instanceLayerIndex = meta.attributes.layerIndex;\n        }"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "    if (multi) {\n      const idx = S.selectedObjects.indexOf(obj);"
+          assert s.count(old) == 1, 'Build 8 anchor missing: selection.js'
+          p.write_text(s.replace(old, "    // Select the outermost placed block rather than its definition geometry.\n    for (let p = obj; p && p !== S.currentModel; p = p.parent) {\n      if (p.userData?.kvBlock) obj = p;\n    }\n    if (multi) {\n      const idx = S.selectedObjects.indexOf(obj);"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "  const ut = obj.userData.attributes?.userStrings;"
+          assert s.count(old) == 1, 'Build 8 anchor missing: selection.js'
+          p.write_text(s.replace(old, "  if (obj.userData.kvBlock) return _normalise(obj.userData.kvBlock.attributes.userStrings);\n  const ut = obj.userData.attributes?.userStrings;"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "  let htmlContent = '';"
+          assert s.count(old) == 1, 'Build 8 anchor missing: selection.js'
+          p.write_text(s.replace(old, "  const escProp = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\n  const block = !isMulti ? S.selectedObjects[0].userData.kvBlock : null;\n  let htmlContent = '';\n  if (block) htmlContent += `<div class=\"prop-label\">Block Name</div><div class=\"prop-value\">${escProp(block.blockName)}</div>\n  <div class=\"prop-label\">Description</div><div class=\"prop-value\" style=\"white-space:pre-wrap;overflow-wrap:anywhere\">${escProp(block.description)}</div>`;"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "<div class=\"prop-label\">Name</div><div class=\"prop-value\">${displayName}</div>\n    <div class=\"prop-label\">Layer</div><div class=\"prop-value\">${displayLayer}</div>"
+          assert s.count(old) == 1, 'Build 8 anchor missing: selection.js'
+          p.write_text(s.replace(old, "<div class=\"prop-label\">Object Name</div><div class=\"prop-value\">${escProp(displayName)}</div>\n    <div class=\"prop-label\">Layer</div><div class=\"prop-value\">${escProp(displayLayer)}</div>"))
+          p = Path('upstream/www/index.html')
+          s = p.read_text()
+          old = "<button class=\"prop-tab\" id=\"prop-tab-usertext\" title=\"Attribute User Text\">"
+          assert s.count(old) == 1, 'Build 8 anchor missing: index.html'
+          p.write_text(s.replace(old, "<button class=\"prop-tab\" id=\"prop-tab-usertext\" title=\"Attribute User Text\" style=\"width:auto;padding:3px 6px;font-size:10px\">Attribute User Text"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "  const processedBlob = await preprocess3dm(file, skipLayerParse);"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "  const processedBlob = await preprocess3dm(file, skipLayerParse);\n  // Identify this exact file revision, without sending model data anywhere.\n  S.kvLayerKey = 'kv.layers.v1:' + JSON.stringify([file.name,file.size,file.lastModified,S.parsedLayers.map(l=>[l.index,l.name])]);\n  S.kvOriginalLayers = S.parsedLayers.map(l=>[l.index,l.visible !== false]);\n  try {\n    const saved = new Map(JSON.parse(localStorage.getItem(S.kvLayerKey) || '[]'));\n    for (const l of S.parsedLayers) if (typeof saved.get(l.index) === 'boolean') l.visible = saved.get(l.index);\n  } catch (e) { console.warn('Layer restore failed',e); }\n  renderLayerUI();"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "  resetSettingsToDefault();\n  clearCurrentModel();"
+          assert s.count(old) == 1, 'Build 8 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "  S.kvLayerKey = null;\n  S.kvOriginalLayers = null;\n  resetSettingsToDefault();\n  clearCurrentModel();"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "        updateLayerVisibility();\n      }\n    });\n  });"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "        updateLayerVisibility();\n        saveKvLayerVisibility();\n      }\n    });\n  });"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "export function renderLayerUI() {"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "function saveKvLayerVisibility() {\n  if (!S.kvLayerKey) return;\n  try { localStorage.setItem(S.kvLayerKey, JSON.stringify(S.parsedLayers.map(l=>[l.index,l.visible !== false]))); }\n  catch(e) { console.warn('Layer save failed',e); }\n}\nexport function renderLayerUI() {"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "  // Bind collapse/expand chevrons"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "  if (S.kvLayerKey && S.kvOriginalLayers) {\n    const reset = document.createElement('button');\n    reset.textContent = 'Reset layer visibility';\n    reset.className = 'panel-select';\n    reset.style.cssText = 'width:100%;margin:6px 0;padding:6px';\n    reset.addEventListener('click', () => {\n      const original = new Map(S.kvOriginalLayers);\n      for(const l of S.parsedLayers) if(original.has(l.index)) l.visible = original.get(l.index);\n      try { localStorage.removeItem(S.kvLayerKey); } catch {}\n      renderLayerUI();\n      updateLayerVisibility();\n    });\n    list.prepend(reset);\n  }\n  // Bind collapse/expand chevrons"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "  const updateChild = (child) => {"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "  const layerByIndex = new Map(S.parsedLayers.map(l=>[l.index,l]));\n  const byName = new Map(S.parsedLayers.map(l=>[l.name,l]));\n  function effectiveVisible(l) {\n    const seen = new Set();\n    while(l && !seen.has(l.index)) {\n      if (l.visible === false) return false;\n      seen.add(l.index);\n      const n = l.name.lastIndexOf('::');\n      l = layerByIndex.get(l.parentLayerIndex) || (n>=0 ? byName.get(l.name.slice(0,n)) : null);\n    }\n    return true;\n  }\n  const updateChild = (child) => {"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "      child.visible = instLayer ? instLayer.visible : true;"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "      child.visible = effectiveVisible(instLayer) && !S.hiddenObjects.has(child) && (S.revealHidden || child.userData?.attributes?.visible !== false);"))
+          p = Path('upstream/www/layers.js')
+          s = p.read_text()
+          old = "    const layerVis  = layer ? layer.visible : true;"
+          assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
+          p.write_text(s.replace(old, "    const layerVis  = effectiveVisible(layer);"))
           PY
       - uses: actions/setup-node@v4
         with:
@@ -80,6 +165,8 @@ jobs:
           node --input-type=module --check < www/annotations.js
           node --input-type=module --check < www/app.js
           node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
           npm run build:shell
       - name: Generate Android project
         working-directory: upstream
