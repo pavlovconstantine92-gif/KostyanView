@@ -179,6 +179,26 @@ jobs:
           old = "        const meta = matches.length === 1 ? matches[0] : bucket.length === 1 ? bucket[0] : null;"
           assert s.count(old) == 1, 'Build 9 anchor missing: loaders.js'
           p.write_text(s.replace(old, "        let meta = matches.length === 1 ? matches[0] : bucket.length === 1 ? bucket[0] : null;\n        const ids = new Set();\n        for(const c of child.children) {\n          const raw=c.userData?.attributes?.userStrings;\n          const val=Array.isArray(raw)?raw.find(p=>(p.key??p[0])==='$block-instance-original-object-id$'):null;\n          const id=val?(val.value??val[1]):raw?.['$block-instance-original-object-id$'];\n          if(id && S.kvBlocksById?.has(String(id).toLowerCase())) ids.add(String(id).toLowerCase());\n        }\n        if(ids.size===1) meta=S.kvBlocksById.get([...ids][0]);"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "    if (!child.isMesh && !child.isLine && S._instanceLayerByPos && child.children && child.children.length > 0) {"
+          assert s.count(old) == 1, 'Build 11 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "    if (child.userData?.kvBlock) {\n      const raw = child.userData.kvBlock;\n      const attrs = raw.attributes || {};\n      const original = S.kvBlocksById?.get(String(attrs.id || '').toLowerCase());\n      if (original) child.userData.kvBlock = original;\n      child.userData.attributes = {...child.userData.kvBlock.attributes};\n      child.userData.instanceLayerIndex = child.userData.attributes.layerIndex;\n    }\n    if (!child.userData?.kvBlock && !child.isMesh && !child.isLine && S._instanceLayerByPos && child.children && child.children.length > 0) {"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "              attr ? cleanDoc.objects().add(newRef, attr) : cleanDoc.objects().add(newRef);"
+          assert s.count(old) == 1, 'Build 11 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "              // Carry the original instance UUID through the temporary document.\n              if (attr && typeof attr.setUserString === 'function') attr.setUserString('$kv-original-instance-id$', String(attr.id));\n              attr ? cleanDoc.objects().add(newRef, attr) : cleanDoc.objects().add(newRef);"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "const original = S.kvBlocksById?.get(String(attrs.id || '').toLowerCase());"
+          assert s.count(old) == 1, 'Build 11 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "const rawPairs = attrs.userStrings || [];\n      const marker = Array.isArray(rawPairs) ? rawPairs.find(p => (p.key ?? p[0]) === '$kv-original-instance-id$') : null;\n      const originalId = marker ? (marker.value ?? marker[1]) : rawPairs['$kv-original-instance-id$'];\n      const original = S.kvBlocksById?.get(String(originalId || attrs.id || '').toLowerCase());"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "p.key !== '$block-instance-original-object-id$'"
+          assert s.count(old) == 3, 'Build 11 anchor missing: selection.js'
+          p.write_text(s.replace(old, "p.key !== '$block-instance-original-object-id$' && p.key !== '$kv-original-instance-id$'"))
           PY
       - uses: actions/setup-node@v4
         with:
@@ -210,6 +230,15 @@ jobs:
         run: |
           mkdir -p www/libs/three/build www/libs/three/examples
           cp node_modules/three/build/*.js www/libs/three/build/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('node_modules/three/examples/jsm/loaders/3DMLoader.js')
+          s = p.read_text()
+          old = 'const iRefObject = new Object3D();'
+          assert s.count(old) == 1, 'Three loader instance anchor missing'
+          p.write_text(s.replace(old, "const iRefObject = new Object3D();\n\t\t\t\t\tconst kvAttrs = { ...iRef.attributes };\n\t\t\t\t\tiRefObject.userData.kvBlock = {\n\t\t\t\t\t\tblockName: iDef.attributes.name || '',\n\t\t\t\t\t\tdescription: iDef.attributes.description || '',\n\t\t\t\t\t\tattributes: kvAttrs\n\t\t\t\t\t};\n\t\t\t\t\tiRefObject.userData.attributes = kvAttrs;\n\t\t\t\t\tiRefObject.userData.instanceLayerIndex = kvAttrs.layerIndex;\n\t\t\t\t\tiRefObject.name = kvAttrs.name || iDef.attributes.name || '';"))
+          PY
+          node --input-type=module --check < node_modules/three/examples/jsm/loaders/3DMLoader.js
           cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
           sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
           node --input-type=module --check < www/annotations.js
