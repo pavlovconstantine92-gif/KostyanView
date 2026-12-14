@@ -199,6 +199,31 @@ jobs:
           old = "p.key !== '$block-instance-original-object-id$'"
           assert s.count(old) == 3, 'Build 11 anchor missing: selection.js'
           p.write_text(s.replace(old, "p.key !== '$block-instance-original-object-id$' && p.key !== '$kv-original-instance-id$'"))
+          p = Path('upstream/www/camera.js')
+          s = p.read_text()
+          old = "  const minNear = Math.max(0.001, dist * 0.0005);\n  const maxFar  = dist * 50;\n  S.perspCamera.near = minNear;\n  S.perspCamera.far  = maxFar;\n  S.perspCamera.updateProjectionMatrix();\n  if (S.orthoCamera) {\n    S.orthoCamera.near = -maxFar;\n    S.orthoCamera.far  =  maxFar;\n    S.orthoCamera.updateProjectionMatrix();\n  }\n\n  // Cache the model's world-space bounding sphere so the render loop can\n  // adaptively tighten the perspective near/far. The fixed far/near = 100000\n  // ratio above wrecks depth-buffer precision; with a long lens + zoom-out the\n  // model sits deep in that range, and GTAO — which reconstructs view positions\n  // from depth — produces speckle noise. See updateAdaptiveClipping().\n  //   - radius     bounds the MODEL → drives `near` (precision where AO matters).\n  //   - farRadius  also covers the ground plane (span = max(x,y)*5, so its\n  //                half-diagonal) → drives `far` so the ground stays visible.\n  // Keeping `near` tight to the model (not the much larger ground sphere) is\n  // what actually restores precision: depth resolution at the model scales with\n  // (far-near)/near, so a large `near` just in front of the model is the win.\n  const groundHalfDiag = Math.max(size.x, size.y) * 2.5 * Math.SQRT2;\n  const sphere = box.getBoundingSphere(new THREE.Sphere());\n  S.clipSphere = {\n    center:    sphere.center.clone(),\n    radius:    Math.max(sphere.radius, 1e-4),\n    farRadius: Math.max(sphere.radius, groundHalfDiag, 1e-4)\n  };\n\n"
+          assert s.count(old) == 1, 'Build 12 camera anchor missing'
+          p.write_text(s.replace(old, "  // Framing and scene depth must be independent: a small selected object\n  // is never a substitute for the complete model's clipping bounds.\n  const sceneBox = S.currentModel\n    ? new THREE.Box3().setFromObject(S.currentModel)\n    : box.clone();\n  if (sceneBox.isEmpty()) sceneBox.copy(box);\n  const sceneSize = sceneBox.getSize(new THREE.Vector3());\n  const sphere = sceneBox.getBoundingSphere(new THREE.Sphere());\n  const groundHalfDiag = Math.max(sceneSize.x, sceneSize.y) * 2.5 * Math.SQRT2;\n  S.clipSphere = {\n    center: sphere.center.clone(),\n    radius: Math.max(sphere.radius, 1e-4),\n    farRadius: Math.max(sphere.radius, groundHalfDiag + sphere.radius, 1e-4)\n  };\n\n"))
+          p = Path('upstream/www/camera.js')
+          s = p.read_text()
+          old = "  S.orthoCamera.near   = -100000;\n  S.orthoCamera.far    =  100000;"
+          assert s.count(old) == 1, 'Build 12 camera anchor missing'
+          p.write_text(s.replace(old, "  // Depth bounds are set from the full model by updateAdaptiveClipping()."))
+          p = Path('upstream/www/camera.js')
+          s = p.read_text()
+          old = "  S.controls.update();\n}\n\nexport function switchToPersp()"
+          assert s.count(old) == 1, 'Build 12 camera anchor missing'
+          p.write_text(s.replace(old, "  S.controls.update();\n  updateAdaptiveClipping();\n}\n\nexport function switchToPersp()"))
+          p = Path('upstream/www/camera.js')
+          s = p.read_text()
+          old = "export function updateAdaptiveClipping() {\n  const cam = S.perspCamera;\n  if (!cam || S.camera !== cam || !S.clipSphere) return;\n\n  const d  = cam.position.distanceTo(S.clipSphere.center);\n  const r  = S.clipSphere.radius;      // model only → tight near plane\n  const fr = S.clipSphere.farRadius;   // model + ground → far plane\n\n  // near just in front of the model (clamped positive when the camera is inside\n  // the model sphere); far behind the model + ground. The nearest model point\n  // is d-r and the farthest ground point is within d+fr, so visible geometry is\n  // never clipped. A small margin on near guards against grazing-angle clipping.\n  const near = Math.max(d - r * 1.05, r * 1e-3, 1e-4);\n  const far  = d + fr;\n\n  // Never write a NaN, and never leave one in place. A NaN near plane is not a\n  // bad frame, it is a permanent one: it makes the projection matrix NaN so the\n  // scene vanishes, and the \"has it moved enough to be worth updating\" test below\n  // is false against NaN whichever side it sits on, so the plane that went bad\n  // would never be replaced by the good value computed on the next frame. Forcing\n  // the write when what the camera currently holds is not finite is what lets a\n  // single bad frame — a zero-sized viewport during layout, a model whose bounds\n  // came out NaN — recover by itself.\n  if (!Number.isFinite(near) || !Number.isFinite(far)) return;\n\n  if (!Number.isFinite(cam.near) || !Number.isFinite(cam.far)\n      || Math.abs(cam.near - near) > near * 1e-3 || Math.abs(cam.far - far) > far * 1e-3) {\n    cam.near = near;\n    cam.far  = far;\n    cam.updateProjectionMatrix();\n  }\n}\n"
+          assert s.count(old) == 1, 'Build 12 camera anchor missing'
+          p.write_text(s.replace(old, "export function updateAdaptiveClipping() {\n  const cam = S.camera;\n  const bounds = S.clipSphere;\n  if (!cam || !bounds) return;\n\n  // Signed axial depth, not Euclidean distance: off-axis objects may be\n  // closer to the near plane than the sphere's radial distance suggests.\n  const forward = cam.getWorldDirection(new THREE.Vector3());\n  const depth = bounds.center.clone().sub(cam.position).dot(forward);\n  const r = bounds.radius;\n  const fr = bounds.farRadius;\n  const epsilon = Math.max(r * 1e-7, 1e-6);\n  const near = cam.isOrthographicCamera\n    ? depth - fr * 1.05 - epsilon\n    : Math.max(epsilon, depth - r * 1.05);\n  const far = Math.max(near + epsilon * 10, depth + fr * 1.05 + epsilon);\n  if (!Number.isFinite(near) || !Number.isFinite(far)) return;\n\n  // Update even while animating, rotating or panning. In parallel projection\n  // negative near is valid; perspective must always have a positive near.\n  if (cam.near !== near || cam.far !== far) {\n    cam.near = near;\n    cam.far = far;\n    cam.updateProjectionMatrix();\n    if (cam === S.perspCamera && S.twoPointActive) {\n      cam.projectionMatrix.elements[9] = S.twoPointShift;\n      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();\n    }\n  }\n}\n"))
+          p = Path('upstream/www/camera.js')
+          s = p.read_text()
+          old = "    S.controls.update();\n  }\n}\n\nexport function fitCameraToObject"
+          assert s.count(old) == 1, 'Build 12 camera anchor missing'
+          p.write_text(s.replace(old, "    S.controls.update();\n  }\n  updateAdaptiveClipping();\n}\n\nexport function fitCameraToObject"))
           PY
       - uses: actions/setup-node@v4
         with:
@@ -246,6 +271,7 @@ jobs:
           node --input-type=module --check < www/loaders.js
           node --input-type=module --check < www/selection.js
           node --input-type=module --check < www/layers.js
+          node --input-type=module --check < www/camera.js
           npm run build:shell
       - name: Generate Android project
         working-directory: upstream
