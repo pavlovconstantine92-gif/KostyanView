@@ -129,6 +129,361 @@ jobs:
           old = "    const layerVis  = layer ? layer.visible : true;"
           assert s.count(old) == 1, 'Build 8 anchor missing: layers.js'
           p.write_text(s.replace(old, "    const layerVis  = effectiveVisible(layer);"))
+          p = Path('upstream/www/app.js')
+          s = p.read_text()
+          old = "  // ── 9. Object search (live) ──\n  const findInput = document.getElementById('find-search-input');\n  const findBtn   = document.getElementById('btn-find-search');\n  if (findInput) {\n    findInput.addEventListener('input', () => {\n      const query = findInput.value.trim();\n      clearSelection();\n      if (!S.currentModel || !query) { updatePropertiesPanel(); return; }\n      S.currentModel.traverse(child => {\n        if (!(child.isMesh || child.isLine || child.isLineSegments)) return;\n        if (child.name === 'rhino-edges' || child.name === 'rhino-outline' ||\n            child.name === 'selection-outline' || child.name === 'ground-plane') return;\n        const name = child.userData?.attributes?.name || child.name || '';\n        if (name.toLowerCase().includes(query.toLowerCase())) {\n          S.selectedObjects.push(child);\n          addSelectionOutline(child);\n        }\n      });\n      updatePropertiesPanel();\n    });\n    findInput.addEventListener('keydown', e => {\n      if (e.key === 'Escape') { findInput.value = ''; clearSelection(); updatePropertiesPanel(); }\n    });\n  }\n  if (findBtn) findBtn.addEventListener('click', () => findInput?.dispatchEvent(new Event('input')));\n\n"
+          assert s.count(old) == 1, 'Build 9 anchor missing: app.js'
+          p.write_text(s.replace(old, "  // KostyanView search: all matching instances, names and TextDots.\n  const findInput = document.getElementById('find-search-input');\n  const findBtn = document.getElementById('btn-find-search');\n  let findTimer;\n  findInput?.addEventListener('input', () => {\n    clearTimeout(findTimer);\n    findTimer = setTimeout(() => searchObjects(findInput.value), 180);\n  });\n  findBtn?.addEventListener('click', () => { clearTimeout(findTimer); searchObjects(findInput.value); });\n  findInput?.addEventListener('keydown', e => {\n    if(e.key === 'Enter') { clearTimeout(findTimer); searchObjects(findInput.value); findInput.blur(); }\n    if(e.key === 'Escape') { findInput.value=''; searchObjects(''); }\n  });\n  document.getElementById('kv-find-prev')?.addEventListener('click', () => kvStepFind(-1));\n  document.getElementById('kv-find-next')?.addEventListener('click', () => kvStepFind(1));\n  document.getElementById('btn-close-find')?.addEventListener('click', () => { clearTimeout(findTimer); kvRestoreFindVisibility(); });\n\n"))
+          p = Path('upstream/www/app.js')
+          s = p.read_text()
+          old = "function searchObjects(query) {\n  const container = document.getElementById('find-results-container');\n  if (!container) return;\n  container.innerHTML = '';\n\n  if (!S.currentModel) {\n    container.innerHTML = '<span class=\"dropdown-empty-msg\">No model loaded</span>';\n    return;\n  }\n  if (!query || query.trim() === '') {\n    container.innerHTML = '<span class=\"dropdown-empty-msg\">Enter object name...</span>';\n    return;\n  }\n\n  const matches = [];\n  S.currentModel.traverse(child => {\n    if (child.isMesh && child.name !== 'rhino-edges' &&\n        child.name !== 'rhino-outline' && child.name !== 'ground-plane') {\n      const name = child.userData?.attributes?.name || child.name || '';\n      if (name.toLowerCase().includes(query.toLowerCase())) matches.push(child);\n    }\n  });\n\n  if (matches.length === 0) {\n    container.innerHTML = '<span class=\"dropdown-empty-msg\" style=\"padding:10px 0;\">No matching objects found</span>';\n    return;\n  }\n\n  matches.forEach(obj => {\n    const name  = obj.userData?.attributes?.name || obj.name || 'Unnamed Mesh';\n    const layer = S.parsedLayers.find(l => l.index === obj.userData?.attributes?.layerIndex);\n    const btn   = document.createElement('button');\n    btn.className = 'dropdown-item';\n    btn.style.cssText = 'width:100%;padding:6px 8px;background:var(--surface-hi);border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:4px;color:var(--text)';\n    btn.innerHTML = `\n      <div style=\"display:flex;flex-direction:column;gap:2px;font-size:0.75rem;text-align:left;\">\n        <span style=\"font-weight:600;\">${name}</span>\n        <span style=\"color:var(--text-2);font-size:0.65rem;\">Layer: ${layer?.name ?? '—'}</span>\n      </div>`;\n    btn.addEventListener('click', (e) => {\n      e.stopPropagation();\n      clearSelection();\n      S.selectedObjects.push(obj);\n      addSelectionOutline(obj);\n      fitCameraToObject(obj, true);\n      updatePropertiesPanel();\n    });\n    container.appendChild(btn);\n  });\n}\n\n"
+          assert s.count(old) == 1, 'Build 9 anchor missing: app.js'
+          p.write_text(s.replace(old, "let kvFind = {model:null, items:[], index:-1, revealed:[]};\nfunction kvRestoreFindVisibility() {\n  for (const [o,v] of kvFind.revealed) o.visible = v;\n  kvFind.revealed = [];\n}\nfunction kvStepFind(delta) {\n  if (kvFind.model !== S.currentModel) { searchObjects(document.getElementById('find-search-input')?.value || ''); return; }\n  if(kvFind.items.length) kvShowFind((kvFind.index+delta+kvFind.items.length)%kvFind.items.length);\n}\nfunction kvShowFind(index) {\n  kvRestoreFindVisibility();\n  const entry = kvFind.items[index];\n  if(!entry) return;\n  const obj = entry.obj;\n  kvFind.index = index;\n  for(let p=obj;p && p!==S.scene;p=p.parent) {\n    if(!p.visible) { kvFind.revealed.push([p,false]); p.visible=true; }\n  }\n  if(obj.userData?.kvBlock) obj.traverse(c=>{\n    if(c!==obj && c.userData?.attributes && !c.visible) { kvFind.revealed.push([c,false]); c.visible=true; }\n  });\n  clearSelection();\n  S.selectedObjects.push(obj);\n  addSelectionOutline(obj);\n  if(entry.type==='TextDot') {\n    const pos=obj.getWorldPosition(new THREE.Vector3());\n    const offset=S.camera.position.clone().sub(S.controls.target);\n    S.cameraTransition=null;\n    S.controls.target.copy(pos);\n    S.camera.position.copy(pos).add(offset);\n    S.controls.update();\n  } else fitCameraToObject(obj,true,true);\n  updatePropertiesPanel();\n  const count=document.getElementById('kv-find-count');\n  if(count) count.textContent=(index+1)+' / '+kvFind.items.length;\n  const container=document.getElementById('find-results-container');\n  if(container) {\n    container.replaceChildren();\n    const label=document.createElement('div');\n    label.textContent=entry.name+' — '+entry.type;\n    container.appendChild(label);\n  }\n}\nfunction searchObjects(query) {\n  kvRestoreFindVisibility();\n  kvFind={model:S.currentModel,items:[],index:-1,revealed:[]};\n  const q=String(query||'').trim().normalize('NFC').toLocaleLowerCase();\n  const container=document.getElementById('find-results-container');\n  const count=document.getElementById('kv-find-count');\n  const matches=v=>String(v||'').normalize('NFC').toLocaleLowerCase().includes(q);\n  if(q && S.currentModel) {\n    const seen=new Set();\n    function visit(o) {\n      if(seen.has(o)) return; seen.add(o);\n      const d=o.userData||{};\n      if(o===S.annotationGroup || d.annIndex!==undefined) {\n        const a=S.parsedAnnotations?.[d.annIndex];\n        if(a?.type==='TextDot' && matches(a.text)) kvFind.items.push({obj:o,name:String(a.text),type:'TextDot'});\n        if(o===S.annotationGroup) for(const c of o.children) visit(c);\n        return;\n      }\n      if(['rhino-edges','rhino-outline','selection-outline','ground-plane'].includes(o.name)) return;\n      const b=d.kvBlock;\n      const n=d.attributes?.name||'';\n      if(b) {\n        if(matches(b.blockName)||matches(n)) kvFind.items.push({obj:o,name:b.blockName||n,type:'Block instance'});\n        return;\n      }\n      if((o.isMesh||o.isLine||o.isPoints||o.isGroup) && n && matches(n)) kvFind.items.push({obj:o,name:n,type:'Object Name'});\n      for(const c of o.children) visit(c);\n    }\n    visit(S.currentModel);\n    if(S.annotationGroup) visit(S.annotationGroup);\n  }\n  if(count) count.textContent='0 / '+kvFind.items.length;\n  for(const id of ['kv-find-prev','kv-find-next']) {const b=document.getElementById(id);if(b)b.disabled=!kvFind.items.length;}\n  if(kvFind.items.length) kvShowFind(0);\n  else {clearSelection();updatePropertiesPanel();if(container)container.textContent=q?'No matching objects':'Enter object name...';}\n}\n\n"))
+          p = Path('upstream/www/index.html')
+          s = p.read_text()
+          old = "      <div id=\"find-results-container\" style=\"max-height:180px;"
+          assert s.count(old) == 1, 'Build 9 anchor missing: index.html'
+          p.write_text(s.replace(old, "      <div style=\"display:flex;align-items:center;gap:8px;justify-content:space-between;\">\n        <button id=\"kv-find-prev\" class=\"text-btn\" disabled>‹ Previous</button>\n        <span id=\"kv-find-count\">0 / 0</span>\n        <button id=\"kv-find-next\" class=\"text-btn\" disabled>Next ›</button>\n      </div>\n      <div id=\"find-results-container\" style=\"max-height:180px;"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "  if (obj.userData.kvBlock) return _normalise(obj.userData.kvBlock.attributes.userStrings);"
+          assert s.count(old) == 1, 'Build 9 anchor missing: selection.js'
+          p.write_text(s.replace(old, "  if (obj.userData.kvBlock) return _normalise(obj.userData.kvBlock.attributes.userStrings).filter(p=>p.key !== '$block-instance-original-object-id
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+);"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "  if (pairs.length > 0) return pairs;"
+          assert s.count(old) == 1, 'Build 9 anchor missing: selection.js'
+          p.write_text(s.replace(old, "  if (pairs.length > 0) return pairs.filter(p=>p.key !== '$block-instance-original-object-id
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+);"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "  if (id && S._objUserTextById?.has(id)) return S._objUserTextById.get(id);"
+          assert s.count(old) == 1, 'Build 9 anchor missing: selection.js'
+          p.write_text(s.replace(old, "  if (id && S._objUserTextById?.has(id)) return S._objUserTextById.get(id).filter(p=>p.key !== '$block-instance-original-object-id
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+);"))
+          p = Path('upstream/www/selection.js')
+          s = p.read_text()
+          old = "if (block) htmlContent += `<div class=\"prop-label\">Block Name</div>"
+          assert s.count(old) == 1, 'Build 9 anchor missing: selection.js'
+          p.write_text(s.replace(old, "if (block) htmlContent += `<div class=\"prop-label\">Type</div><div class=\"prop-value\">Block instance</div><div class=\"prop-label\">Block Name</div>"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "                  bucket.push(meta);"
+          assert s.count(old) == 1, 'Build 9 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "                  bucket.push(meta);\n                  S.kvBlocksById = S.kvBlocksById || new Map();\n                  S.kvBlocksById.set(String(attr.id).toLowerCase(),meta);"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "  S.kvBlocks = new Map();"
+          assert s.count(old) == 1, 'Build 9 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "  S.kvBlocks = new Map();\n  S.kvBlocksById = new Map();"))
+          p = Path('upstream/www/loaders.js')
+          s = p.read_text()
+          old = "        const meta = matches.length === 1 ? matches[0] : bucket.length === 1 ? bucket[0] : null;"
+          assert s.count(old) == 1, 'Build 9 anchor missing: loaders.js'
+          p.write_text(s.replace(old, "        let meta = matches.length === 1 ? matches[0] : bucket.length === 1 ? bucket[0] : null;\n        const ids = new Set();\n        for(const c of child.children) {\n          const raw=c.userData?.attributes?.userStrings;\n          const val=Array.isArray(raw)?raw.find(p=>(p.key??p[0])==='$block-instance-original-object-id
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+):null;\n          const id=val?(val.value??val[1]):raw?.['$block-instance-original-object-id
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        working-directory: upstream
+        run: |
+          npm install --package-lock-only --ignore-scripts @capacitor/android@^8.3.5 @capacitor/core@^8.3.5 @capacitor/cli@^8.3.5 @capacitor/ios@^8.3.5
+          npm pkg set 'overrides.tar=>8.0.1' 'overrides.glob=>14.0.5' 'overrides.minimatch=>11.0.7'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci --ignore-scripts
+      - name: Audit dependencies
+        working-directory: upstream
+        run: npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: npm-audit.json
+      - name: Require audit without high or critical findings
+        working-directory: upstream
+        run: npm audit --audit-level=high
+      - name: Prepare local web assets
+        working-directory: upstream
+        run: |
+          mkdir -p www/libs/three/build www/libs/three/examples
+          cp node_modules/three/build/*.js www/libs/three/build/
+          cp -r node_modules/three/examples/jsm node_modules/three/examples/fonts www/libs/three/examples/
+          sed -i 's|https://unpkg.com/three@0.169.0/|./libs/three/|g' www/index.html www/annotations.js
+          node --input-type=module --check < www/annotations.js
+          node --input-type=module --check < www/app.js
+          node --input-type=module --check < www/loaders.js
+          node --input-type=module --check < www/selection.js
+          node --input-type=module --check < www/layers.js
+          npm run build:shell
+      - name: Generate Android project
+        working-directory: upstream
+        run: |
+          npx cap add android
+          npm run sync:android
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required Android SDK
+        working-directory: upstream
+        run: |
+          sdk=$(sed -nE 's/.*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle | head -1)
+          test -n "$sdk"
+          sdkmanager "platforms;android-$sdk"
+      - name: Build debug APK
+        working-directory: upstream/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KostyanView-APK
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+];\n          if(id && S.kvBlocksById?.has(String(id).toLowerCase())) ids.add(String(id).toLowerCase());\n        }\n        if(ids.size===1) meta=S.kvBlocksById.get([...ids][0]);"))
           PY
       - uses: actions/setup-node@v4
         with:
